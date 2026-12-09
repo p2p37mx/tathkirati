@@ -171,13 +171,21 @@ class ListActionReceiver : BroadcastReceiver() {
 /** البلوتوث اتصل بجهاز */
 class CarBtReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (!Prefs.carEnabled(c)) return
-        if (i.action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED &&
-            i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) != BluetoothProfile.STATE_CONNECTED
-        ) return
         @Suppress("DEPRECATION")
         val d: BluetoothDevice? = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-        if (CarWatch.isCarDevice(c, d)) CarWatch.scheduleCheck(c, 1, 15_000)
+        if (!CarWatch.isCarDevice(c, d)) return
+        val connected = when (i.action) {
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> false
+            BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> {
+                val st = i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+                if (st == BluetoothProfile.STATE_DISCONNECTED) false
+                else if (st == BluetoothProfile.STATE_CONNECTED) true
+                else return
+            }
+            else -> true
+        }
+        Prefs.setInCar(c, connected) // حتى تنبيه الأذان يعرف إنك بالسيارة
+        if (connected && Prefs.carEnabled(c)) CarWatch.scheduleCheck(c, 1, 15_000)
     }
 }
 

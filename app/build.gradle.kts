@@ -11,8 +11,8 @@ android {
         applicationId = "com.tathkirati.app"
         minSdk = 26
         targetSdk = 33
-        versionCode = 8
-        versionName = "2.6"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 9
+        versionName = "3.0"
     }
 
     signingConfigs {

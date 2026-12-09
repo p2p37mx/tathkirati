@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var carNameText: TextView
     private lateinit var duaText: TextView
+    private lateinit var adhanBox: LinearLayout
     private val PICK_DUA = 42
     private val refresh: () -> Unit = { render() }
 
@@ -187,6 +188,31 @@ class MainActivity : Activity() {
         duaCard.addView(duaBtns)
         root.addView(duaCard)
 
+        // ===== الأذان بالسيارة =====
+        val adhan = card()
+        adhan.addView(tv("🕌 الأذان بالسيارة", 18f, dark, true).apply { setPadding(0, 0, 0, dp(6)) })
+        adhan.addView(switchRow("نبهني بوقت الأذان", "إذا إنت بالسيارة يگولك «حان الآن موعد أذان…»", Prefs.adhanCar(this)) {
+            Prefs.setAdhanCar(this, it); AdhanAlarm.schedule(this)
+        })
+        adhan.addView(tv("أوقات اليوم بالموصل — عدّل بالدقيقة إذا أكو فرق", 13f, grey).apply { setPadding(0, dp(4), 0, dp(4)) })
+        adhanBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        adhan.addView(adhanBox)
+        adhan.addView(pill("🔊 جرّب تنبيه الأذان", blue, Color.parseColor("#E6EDFB")) {
+            val (_, name, _) = Prayer.next(this, System.currentTimeMillis())
+            AdhanAlarm.announce(this, name)
+        }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } })
+        root.addView(adhan)
+        renderAdhan()
+        AdhanAlarm.schedule(this)
+
+        // ===== التحديث =====
+        val upd = card()
+        upd.addView(tv("⬆️ التحديث", 18f, dark, true).apply { setPadding(0, 0, 0, dp(4)) })
+        upd.addView(tv("النسخة المنصّبة: ${Updater.installedName(this)} (بناء ${Updater.installedBuild(this)})", 13f, grey))
+        upd.addView(pill("تحقق من التحديث", Color.WHITE, blue) { checkUpdate() }
+            .apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) } })
+        root.addView(upd)
+
         // ===== رجوع للواجهة القديمة =====
         root.addView(tv("↩︎ الواجهة القديمة (تذكيرات بالوقت)", 14f, grey).apply {
             gravity = Gravity.CENTER
@@ -246,6 +272,73 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, v -> change(v) }
         })
         return row
+    }
+
+    private fun renderAdhan() {
+        adhanBox.removeAllViews()
+        val today = Prayer.today()
+        Prayer.PRAYERS.forEach { (idx, name) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            row.addView(tv(name, 16f, dark, true), LinearLayout.LayoutParams(dp(64), -2))
+            row.addView(tv(Prayer.fmt(Prayer.time(this, today, idx)), 16f, dark), LinearLayout.LayoutParams(0, -2, 1f))
+            val off = Prefs.adhanOffset(this, idx)
+            fun step(label: String, d: Int) = TextView(this).apply {
+                text = label; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setTextColor(blue); background = rounded(Color.parseColor("#E6EDFB"), 10)
+                setOnClickListener {
+                    Prefs.setAdhanOffset(this@MainActivity, idx, Prefs.adhanOffset(this@MainActivity, idx) + d)
+                    renderAdhan(); AdhanAlarm.schedule(this@MainActivity)
+                }
+            }
+            row.addView(step("−", -1), LinearLayout.LayoutParams(dp(36), dp(36)))
+            row.addView(tv(if (off > 0) "+$off" else "$off", 14f, if (off == 0) grey else blue, true).apply {
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(40), -2))
+            row.addView(step("+", 1), LinearLayout.LayoutParams(dp(36), dp(36)))
+            adhanBox.addView(row)
+        }
+    }
+
+    private fun checkUpdate() {
+        val wait = AlertDialog.Builder(this).setMessage("دا أتحقق…").setCancelable(true).show()
+        Updater.check { r, err ->
+            wait.dismiss()
+            when {
+                r == null -> Toast.makeText(this, err ?: "صار خطأ", Toast.LENGTH_LONG).show()
+                r.build <= Updater.installedBuild(this) ->
+                    Toast.makeText(this, "عندك آخر نسخة ✓", Toast.LENGTH_SHORT).show()
+                else -> AlertDialog.Builder(this)
+                    .setTitle("أكو تحديث جديد 🎉")
+                    .setMessage("النسخة ${r.tag} — الحجم ${r.size / 1024 / 1024} MB تقريبًا. تنزّلها هسه؟")
+                    .setPositiveButton("نزّل") { _, _ -> download(r) }
+                    .setNegativeButton("بعدين", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun download(r: Updater.Release) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "اسمح لـ «تذكيراتي» بتثبيت التطبيقات وارجع دوس تحديث", Toast.LENGTH_LONG).show()
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val pct = tv("0%", 22f, blue, true).apply { gravity = Gravity.CENTER }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(16), dp(24), dp(8))
+            addView(pct); addView(bar)
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("دا ينزّل التحديث…").setView(box).setCancelable(false).show()
+        Updater.install(this, r, onProgress = { p ->
+            bar.progress = p; pct.text = "$p%"
+            if (p >= 100) { dlg.setTitle("خلص التنزيل — وافق على التثبيت"); dlg.setCancelable(true) }
+        }, onError = { e ->
+            dlg.dismiss(); Toast.makeText(this, e, Toast.LENGTH_LONG).show()
+        })
     }
 
     private fun pickDua() {

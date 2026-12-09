@@ -31,5 +31,6 @@ class ReminderReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         Scheduler.rescheduleAll(c)
+        AdhanAlarm.schedule(c)
     }
 }

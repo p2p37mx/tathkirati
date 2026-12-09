@@ -85,6 +85,16 @@ object Prefs {
     fun setDua(c: Context, uri: String?, name: String?) =
         sp(c).edit().putString("dua_uri", uri).putString("dua_name", name).apply()
 
+    /** تنبيه الأذان بالسيارة + تعديل كل صلاة بالدقايق */
+    fun adhanCar(c: Context) = sp(c).getBoolean("adhan_car", true)
+    fun setAdhanCar(c: Context, v: Boolean) = sp(c).edit().putBoolean("adhan_car", v).apply()
+    fun adhanOffset(c: Context, idx: Int) = sp(c).getInt("adhan_off_$idx", 0)
+    fun setAdhanOffset(c: Context, idx: Int, v: Int) = sp(c).edit().putInt("adhan_off_$idx", v).apply()
+
+    /** آخر حالة لبلوتوث السيارة */
+    fun inCar(c: Context) = sp(c).getBoolean("in_car", false)
+    fun setInCar(c: Context, v: Boolean) = sp(c).edit().putBoolean("in_car", v).apply()
+
     fun lastAnnounce(c: Context) = sp(c).getLong("last_announce", 0L)
     fun setLastAnnounce(c: Context, v: Long) = sp(c).edit().putLong("last_announce", v).apply()
 }
