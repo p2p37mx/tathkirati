@@ -43,6 +43,9 @@ class MainActivity : Activity() {
     private lateinit var duaText: TextView
     private lateinit var adhanBox: LinearLayout
     private val PICK_DUA = 42
+    private val PICK_MORNING = 43
+    private val PICK_EVENING = 44
+    private val adhkarTexts = mutableMapOf<String, TextView>()
     private val refresh: () -> Unit = { render() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -187,6 +190,44 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f))
         duaCard.addView(duaBtns)
         root.addView(duaCard)
+
+        // ===== أذكار الصباح والمساء =====
+        val adhkarCard = card()
+        adhkarCard.addView(tv("📿 أذكار الصباح والمساء", 18f, dark, true).apply { setPadding(0, 0, 0, dp(6)) })
+        adhkarCard.addView(switchRow("شغّل الأذكار بعد دعاء الركوب", "كل وحدة مرة وحدة باليوم", Prefs.adhkarEnabled(this)) {
+            Prefs.setAdhkarEnabled(this, it)
+        })
+        listOf(
+            Triple(Adhkar.MORNING, "☀️ أذكار الصباح", "من 8:00 الصبح لحد 11:59 الظهر"),
+            Triple(Adhkar.EVENING, "🌙 أذكار المساء", "من 4:00 العصر لحد 11:00 بالليل"),
+        ).forEach { (kind, title, hours) ->
+            adhkarCard.addView(divider())
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+                setOnClickListener { pickAudio(if (kind == Adhkar.MORNING) PICK_MORNING else PICK_EVENING) }
+            }
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(tv(title, 16f, dark))
+            info.addView(tv(hours, 12.5f, grey))
+            val nameTv = tv("", 13f, blue)
+            adhkarTexts[kind] = nameTv
+            info.addView(nameTv)
+            row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(tv("▶", 18f, blue, true).apply {
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setOnClickListener {
+                    val u = Prefs.adhkarUri(this@MainActivity, kind)
+                    if (u == null) pickAudio(if (kind == Adhkar.MORNING) PICK_MORNING else PICK_EVENING)
+                    else DuaPlayer.playUri(this@MainActivity, u) {}
+                }
+            })
+            row.addView(tv("اختيار", 14f, blue, true))
+            adhkarCard.addView(row)
+        }
+        adhkarCard.addView(pill("⏹ إيقاف", grey, Color.parseColor("#E9ECF3")) { DuaPlayer.stop() }
+            .apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } })
+        root.addView(adhkarCard)
 
         // ===== الأذان بالسيارة =====
         val adhan = card()
@@ -341,14 +382,16 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun pickDua() {
+    private fun pickDua() = pickAudio(PICK_DUA)
+
+    private fun pickAudio(code: Int) {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*"))
         }
         try {
-            startActivityForResult(i, PICK_DUA)
+            startActivityForResult(i, code)
         } catch (_: Exception) {
             Toast.makeText(this, "ما كدرت أفتح الملفات", Toast.LENGTH_SHORT).show()
         }
@@ -357,7 +400,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK_DUA || resultCode != RESULT_OK) return
+        if (requestCode !in listOf(PICK_DUA, PICK_MORNING, PICK_EVENING) || resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -370,8 +413,11 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) {
         }
-        Prefs.setDua(this, uri.toString(), name)
-        Prefs.setDuaEnabled(this, true)
+        when (requestCode) {
+            PICK_MORNING -> { Prefs.setAdhkar(this, Adhkar.MORNING, uri.toString(), name); Prefs.setAdhkarLastDay(this, Adhkar.MORNING, "") }
+            PICK_EVENING -> { Prefs.setAdhkar(this, Adhkar.EVENING, uri.toString(), name); Prefs.setAdhkarLastDay(this, Adhkar.EVENING, "") }
+            else -> { Prefs.setDua(this, uri.toString(), name); Prefs.setDuaEnabled(this, true) }
+        }
         Toast.makeText(this, "انحفظ ✓ $name", Toast.LENGTH_SHORT).show()
         render()
     }
@@ -404,6 +450,7 @@ class MainActivity : Activity() {
         subText.text = if (Prefs.carEnabled(this)) "راح أقرالك ياها لما تركب الـ ${Prefs.carName(this)} 🚗" else "التذكير بالسيارة مطفي"
         carNameText.text = Prefs.carName(this)
         duaText.text = Prefs.duaName(this) ?: "ما مختار ملف بعد — دوس حتى تختار"
+        adhkarTexts.forEach { (k, v) -> v.text = Prefs.adhkarName(this, k) ?: "ما مختار ملف بعد" }
 
         listBox.removeAllViews()
         if (all.isEmpty()) {

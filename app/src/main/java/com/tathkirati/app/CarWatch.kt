@@ -76,18 +76,24 @@ object CarWatch {
     fun announce(c: Context, force: Boolean = false): Boolean {
         val text = Items.announcement(c)
         val dua = Prefs.duaEnabled(c) && Prefs.duaUri(c) != null
-        if (text == null && !dua) return false
+        val adhkar = Adhkar.due(c) // أذكار الصباح أو المساء إذا وقتها وما انشغلت اليوم
+        if (text == null && !dua && adhkar == null) return false
         // الرسالة تنرسل كل مرة تتصل بالسيارة (حتى تطلع بشاشة أوتو)، بس الصوت مرة كل ربع ساعة
         if (text != null) {
             NotificationManagerCompat.from(c).cancel(NOTIF_ID)
             showNotification(c, text)
         }
         val now = System.currentTimeMillis()
-        if (!force && now - Prefs.lastAnnounce(c) < THROTTLE) return true
-        val say = if (Prefs.speak(c)) text else null
-        if (say == null && !dua) return true
-        Prefs.setLastAnnounce(c, now)
-        val i = Intent(c, AnnounceService::class.java).putExtra("text", say).putExtra("dua", dua)
+        val throttled = !force && now - Prefs.lastAnnounce(c) < THROTTLE
+        // إذا انقرت قبل شوية، بس الأذكار بعدها ما انشغلت: نشغّل الأذكار وحدها
+        if (throttled && adhkar == null) return true
+        val say = if (Prefs.speak(c) && !throttled) text else null
+        val playDua = dua && !throttled
+        if (say == null && !playDua && adhkar == null) return true
+        if (!throttled) Prefs.setLastAnnounce(c, now)
+        val i = Intent(c, AnnounceService::class.java).putExtra("text", say).putExtra("dua", playDua)
+            .putExtra("adhkar", adhkar)
+            .putExtra("test", force)
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
         } catch (_: Exception) {
@@ -274,13 +280,52 @@ class AnnounceService : Service() {
         startForeground(778, n)
         val text = intent?.getStringExtra("text")
         val dua = intent?.getBooleanExtra("dua", false) == true
-        val afterDua = {
+        val adhkar = intent?.getStringExtra("adhkar")
+        // الترتيب: دعاء الركوب ← أذكار الصباح/المساء ← «لا تنسى اليوم عندك…»
+        val speakList = {
             if (text.isNullOrBlank()) stopSelf()
             else Speaker.speak(this, text) { stopSelf() }
+        }
+        val afterDua = {
+            if (adhkar != null) {
+                // مرة وحدة باليوم (التجربة من التلفون ما تنحسب)
+                if (intent?.getBooleanExtra("test", false) != true) Prefs.setAdhkarLastDay(this, adhkar, Adhkar.today())
+                DuaPlayer.playUri(this, Prefs.adhkarUri(this, adhkar)) { speakList() }
+            } else speakList()
         }
         if (dua) DuaPlayer.play(this) { afterDua() } else afterDua()
         return START_NOT_STICKY
     }
+}
+
+/** أذكار الصباح (8:00 ص – 11:59 ص) والمساء (4:00 م – 11:00 م)، كل وحدة مرة باليوم */
+object Adhkar {
+    const val MORNING = "morning"
+    const val EVENING = "evening"
+
+    fun today(): String = java.time.LocalDate.now(Prayer.ZONE).toString()
+
+    /** أي أذكار وقتها هسه (بغض النظر انشغلت لو لا) */
+    fun kindNow(): String? {
+        val t = java.time.LocalTime.now(Prayer.ZONE)
+        val m = t.hour * 60 + t.minute
+        return when (m) {
+            in 8 * 60..11 * 60 + 59 -> MORNING
+            in 16 * 60..23 * 60 -> EVENING
+            else -> null
+        }
+    }
+
+    /** الأذكار الي لازم تنشغل هسه، أو null */
+    fun due(c: Context): String? {
+        if (!Prefs.adhkarEnabled(c)) return null
+        val k = kindNow() ?: return null
+        if (Prefs.adhkarUri(c, k) == null) return null
+        if (Prefs.adhkarLastDay(c, k) == today()) return null
+        return k
+    }
+
+    fun label(kind: String) = if (kind == MORNING) "أذكار الصباح" else "أذكار المساء"
 }
 
 /** يشغّل ملف دعاء الركوب الي اختاره المستخدم، وبعد ما يخلص ينادي onDone */
@@ -292,8 +337,10 @@ object DuaPlayer {
         player = null
     }
 
-    fun play(c: Context, onDone: () -> Unit) {
-        val uri = Prefs.duaUri(c)?.let { Uri.parse(it) }
+    fun play(c: Context, onDone: () -> Unit) = playUri(c, Prefs.duaUri(c), onDone)
+
+    fun playUri(c: Context, uriStr: String?, onDone: () -> Unit) {
+        val uri = uriStr?.let { Uri.parse(it) }
         if (uri == null) { onDone(); return }
         val main = Handler(Looper.getMainLooper())
         val am = c.getSystemService(AudioManager::class.java)
@@ -331,6 +378,6 @@ object DuaPlayer {
         } catch (_: Exception) {
             finish()
         }
-        main.postDelayed({ finish() }, 10 * 60_000L) // أمان: أقصى شي 10 دقايق
+        main.postDelayed({ finish() }, 45 * 60_000L) // أمان: أقصى شي 45 دقيقة
     }
 }

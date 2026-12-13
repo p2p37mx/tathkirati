@@ -95,6 +95,17 @@ object Prefs {
     fun inCar(c: Context) = sp(c).getBoolean("in_car", false)
     fun setInCar(c: Context, v: Boolean) = sp(c).edit().putBoolean("in_car", v).apply()
 
+    /** أذكار الصباح والمساء: kind = "morning" أو "evening" */
+    fun adhkarEnabled(c: Context) = sp(c).getBoolean("adhkar_enabled", true)
+    fun setAdhkarEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean("adhkar_enabled", v).apply()
+    fun adhkarUri(c: Context, kind: String): String? = sp(c).getString("adhkar_${kind}_uri", null)
+    fun adhkarName(c: Context, kind: String): String? = sp(c).getString("adhkar_${kind}_name", null)
+    fun setAdhkar(c: Context, kind: String, uri: String?, name: String?) =
+        sp(c).edit().putString("adhkar_${kind}_uri", uri).putString("adhkar_${kind}_name", name).apply()
+    fun adhkarLastDay(c: Context, kind: String) = sp(c).getString("adhkar_${kind}_day", "") ?: ""
+    fun setAdhkarLastDay(c: Context, kind: String, day: String) =
+        sp(c).edit().putString("adhkar_${kind}_day", day).apply()
+
     fun lastAnnounce(c: Context) = sp(c).getLong("last_announce", 0L)
     fun setLastAnnounce(c: Context, v: Long) = sp(c).edit().putLong("last_announce", v).apply()
 }
